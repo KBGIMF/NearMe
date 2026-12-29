@@ -1,0 +1,9 @@
+node_modules
+.git
+.local
+.env*
+test-results
+dist
+public/ocr
+PLAN_PROMPT.md
+docs

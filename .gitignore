@@ -1,0 +1,12 @@
+PLAN_PROMPT.md
+node_modules/
+dist/
+.env*
+!.env.example
+public/ocr/
+public/icon-*.png
+test-results/
+playwright-report/
+*.log
+.local/
+*.tsbuildinfo

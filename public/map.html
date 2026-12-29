@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><style>
+    * {
+      margin: 0;
+    }
+    #map {
+      height: 100vh;
+    }
+  </style>
+  <div id="map"></div>
+  <script>
+    const originURL = new URL(location.href).origin;
+    window._AMapSecurityConfig = { serviceHost: originURL + "/_AMapService" };
+    const load = document.createElement("script");
+    load.src =
+      "https://webapi.amap.com/maps?v=2.0&key=" + location.hash.slice(1);
+    load.onload = () => parent.postMessage({ ready: true }, originURL);
+    window.onmessage = (e) => {
+      if (e.source !== parent || e.origin !== originURL || !e.data.center)
+        return;
+      const map = new AMap.Map("map", { center: e.data.center, zoom: 15 });
+      e.data.pins.forEach((position, index) => {
+        if (!position) return;
+        const marker = new AMap.Marker({ position, map });
+        marker.on("click", () => parent.postMessage({ index }, originURL));
+      });
+      function emit(p) {
+        parent.postMessage({ x: p.getLng(), y: p.getLat() }, originURL);
+      }
+      map.on("click", (e) => emit(e.lnglat));
+      map.on("moveend", () => emit(map.getCenter()));
+    };
+    document.head.append(load);
+  </script>
+</html>
