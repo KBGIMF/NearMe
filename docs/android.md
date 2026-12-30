@@ -4,11 +4,11 @@
 
 ## Windows 构建
 
-需要 Node.js 22.15+、JDK 17 或 19、Android SDK Platform 36、Build Tools 36.0.0，设置 ANDROID_HOME，将 JDK 和 adb 加入 PATH。使用不带在线地图配置的干净工作区，在项目根目录执行以下命令。
+需要 Node.js 22.15+、JDK 17 或 19、Android SDK Platform 36、Build Tools 36.0.0，设置 ANDROID_HOME，将 JDK 和 adb 加入 PATH。离线构建自动忽略本机地图环境文件，在项目根目录执行以下命令。
 
 ```powershell
 npm ci
-npm run build
+npm run build:offline
 powershell -NoProfile -File android/build.ps1
 adb install -r .local/android/NearMe.apk
 ```

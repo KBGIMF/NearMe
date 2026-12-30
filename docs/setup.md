@@ -3,7 +3,7 @@
 ## 选择部署方式
 
 - 静态版只需 npm ci 和 npm run build。将 dist 下的所有文件放在同一 HTTPS 站点。项目子路径部署需在构建环境设置 BASE_PATH=/NearMe/。推送到 main 后 Pages 工作流以 /NearMe/ 为前缀发布 dist，不带地图密钥。其他仓库请调整路径。
-- 本地联调将 .env.example 复制到 .env，运行 npm run dev:full，打开 http://127.0.0.1:5173。网关监听 127.0.0.1:4174，若端口改变需同步修改 APP_ORIGIN 和代理设置。
+- 本地联调将 .env.example 复制到 .env，运行 npm run dev:full，打开 http://127.0.0.1:5173。联调脚本在回环地址动态分配网关端口，由 Vite 转发。独立运行 gateway/server.mjs 时仍使用 4174。
 - Docker Compose 可运行 docker compose up --build，默认仅在 http://127.0.0.1:8080 开放。若沿用开发环境文件，将 APP_ORIGIN 改为该地址。对外提供服务前配置 TLS、访问控制与配额监控。开发服务器不用于公开托管。
 - 生产版使用 Service Worker，应用与示意图在首次成功缓存后可离线启动。首次离线识别前需在线成功识别一次。切换版本后关闭旧标签页，再次访问。
 

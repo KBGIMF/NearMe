@@ -1,5 +1,5 @@
 param([switch]$DebugWebView)
-# Run after npm run build. Local test signing only.
+# Run after npm run build:offline. Local test signing only.
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $tools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'

@@ -73,6 +73,8 @@ public final class Main extends Activity {
             }
         }
         if (path.isEmpty()) path = "index.html";
+        // aapt expands .gz assets. Tesseract detects compression from the bytes.
+        if (path.equals("ocr/chi_sim.traineddata.gz")) path = "ocr/chi_sim.traineddata";
         String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(path));
         if (path.endsWith(".js")) type="application/javascript";
         if (path.endsWith(".css")) type="text/css";
