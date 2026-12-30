@@ -47,6 +47,9 @@ test("OCR 批量处理含损坏的图片，不丢弃有效结果，全部暂存�
   await page.locator(".bottom button").last().click();
   await tap(page, "待确认 4");
   await expect(page.locator(".card")).toHaveCount(4);
+  await expect(page.locator(".card")).toHaveText([
+    /图 1/, /图 1/, /图 3/, /图 3/,
+  ]);
   expect(outbound).toEqual([]);
 });
 test("现场定位需确认、标签搜索、标签修改与移除", async ({ page, context }) => {

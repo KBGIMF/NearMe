@@ -185,7 +185,11 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
             status === "全部" ||
             status === (p.point ? (p.visited ? "去过" : "想去") : "待确认"),
         )
-        .sort((a, b) => last(b).at.localeCompare(last(a).at))
+        .sort(
+          (a, b) =>
+            last(b).at.localeCompare(last(a).at) ||
+            (last(a).batchIndex ?? 0) - (last(b).batchIndex ?? 0),
+        )
     : nearby(filtered, center, radius);
   const pending = places.filter((p) => !p.point).length;
   const active = list.find((p) => p.id === selected);

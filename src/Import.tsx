@@ -188,7 +188,13 @@ export function ImportPlace({
     setSaving(true);
     try {
       if (batch) {
-        if (await stash(rows.map((row) => makePlace(row)))) close();
+        const at = new Date().toISOString();
+        const records = rows.map((row, batchIndex) => {
+          const place = makePlace(row);
+          Object.assign(place.sources[0], { at, batchIndex });
+          return place;
+        });
+        if (await stash(records)) close();
         return;
       }
       if (!(await save(makePlace(d, p), !!p?.point && accuracy !== undefined)))

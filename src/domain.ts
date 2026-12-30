@@ -51,6 +51,7 @@ const source = z.object({
   url: z.union([link, z.literal("")]),
   excerpt: z.string().max(1500),
   at: z.iso.datetime(),
+  batchIndex: z.number().int().nonnegative().optional(),
 });
 export type Source = z.infer<typeof source>;
 export function splitTags(text: string) {
