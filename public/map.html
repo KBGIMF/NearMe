@@ -15,11 +15,17 @@
     const load = document.createElement("script");
     load.src =
       "https://webapi.amap.com/maps?v=2.0&key=" + location.hash.slice(1);
-    load.onload = () => parent.postMessage({ ready: true }, originURL);
+    load.onerror = () => parent.postMessage({ failed: true }, originURL);
+    load.onload = () =>
+      parent.postMessage(
+        window.AMap ? { ready: true } : { failed: true },
+        originURL,
+      );
     window.onmessage = (e) => {
       if (e.source !== parent || e.origin !== originURL || !e.data.center)
         return;
       const map = new AMap.Map("map", { center: e.data.center, zoom: 15 });
+      map.on("complete", () => parent.postMessage({ loaded: true }, originURL));
       e.data.pins.forEach((position, index) => {
         if (!position) return;
         const marker = new AMap.Marker({ position, map });

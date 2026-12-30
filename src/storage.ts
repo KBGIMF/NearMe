@@ -1,5 +1,6 @@
 import Dexie from "dexie";
 import {
+  backupLimit,
   config,
   record,
   withoutProvider,
@@ -39,6 +40,11 @@ export function repository(mode: Mode) {
         )
       )
         throw Error("地点来源不匹配");
+      if (
+        rows.length > 5000 ||
+        new Blob([JSON.stringify(rows)]).size > backupLimit - 1024
+      )
+        throw Error("超过备份上限");
       const next = revision + 1;
       await db.transaction("rw", places, meta, async () => {
         if (((await meta.get("revision"))?.value ?? 0) !== revision)

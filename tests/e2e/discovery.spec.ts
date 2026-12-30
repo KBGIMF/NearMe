@@ -23,6 +23,7 @@ test("OCR 批量处理含损坏的图片，不丢弃有效结果，全部暂存�
   await tap(page, "添加收藏");
   await tap(page, "截图");
   await tap(page, "试试双店攻略截图 ↗");
+  await expect(page.getByLabel("预览第 1 张")).toBeVisible();
   await page
     .locator("input[type=file]")
     .setInputFiles({

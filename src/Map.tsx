@@ -92,7 +92,11 @@ export function MapView(props: Props) {
   return (
     <div ref={box} className={"map " + (demo ? "" : "gridMap")}>
       {real ? (
-        <OnlineMap {...props} close={() => setOnline(false)} />
+        <OnlineMap
+          key={JSON.stringify([center, places.map((p) => [p.id, p.point])])}
+          {...props}
+          close={() => setOnline(false)}
+        />
       ) : (
         <>
           <div
@@ -287,9 +291,12 @@ function OnlineMap({
     function receive(e: MessageEvent) {
       const { center, places, select } = latest.current;
       if (e.source !== frame.current?.contentWindow || !e.data) return;
-      if (e.data.ready) {
+      if (e.data.loaded) {
         clearTimeout(timeout);
         setFailed(false);
+      }
+      if (e.data.failed) setFailed(true);
+      if (e.data.ready) {
         frame.current?.contentWindow?.postMessage(
           {
             center: [center!.x, center!.y],
@@ -302,7 +309,12 @@ function OnlineMap({
       }
       if (Number.isInteger(e.data.index) && places[e.data.index])
         select(places[e.data.index]);
-      if (Number.isFinite(e.data.x) && Number.isFinite(e.data.y))
+      if (
+        Number.isFinite(e.data.x) &&
+        Number.isFinite(e.data.y) &&
+        Math.abs(e.data.x) <= 180 &&
+        Math.abs(e.data.y) <= 90
+      )
         setPos({ x: e.data.x, y: e.data.y, origin: "amap", crs: "GCJ02" });
     }
     window.addEventListener("message", receive);

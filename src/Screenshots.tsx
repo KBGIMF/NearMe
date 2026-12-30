@@ -59,17 +59,19 @@ async function readPage(
 }
 
 export function Screenshots({
+  initial = [],
   demo,
   busy,
   setBusy,
   review,
 }: {
+  initial?: File[];
   demo: boolean;
   busy: string;
   setBusy: (s: string) => void;
   review: (rows: string[], message: string) => void;
 }) {
-  const [pages, setPages] = useState<Page[]>([]);
+  const [pages, setPages] = useState<Page[]>(() => initial.map(makePage));
   const [current, setCurrent] = useState(0);
   const [error, setError] = useState("");
   const cancel = useRef<AbortController | null>(null);
@@ -139,6 +141,7 @@ export function Screenshots({
           disabled={!!busy}
           onClick={async () => {
             try {
+              setBusy("加载示例…");
               const r = await fetch(import.meta.env.BASE_URL + "example.png");
               if (!r.ok) throw Error();
               add([
@@ -148,6 +151,8 @@ export function Screenshots({
               ]);
             } catch {
               setError("示例截图暂不可用");
+            } finally {
+              setBusy("");
             }
           }}
         >

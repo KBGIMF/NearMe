@@ -63,6 +63,18 @@ export function splitTags(text: string) {
     ),
   ];
 }
+export const backupLimit = 48000000;
+const visit = z.object({
+  id,
+  date: z.iso.date(),
+  memo: z.string().max(1500),
+  image: z
+    .string()
+    .max(750000)
+    .regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/)
+    .optional(),
+});
+export type Visit = z.infer<typeof visit>;
 export const record = z.object({
   id,
   name: text.min(1),
@@ -84,6 +96,11 @@ export const record = z.object({
     .optional(),
   note: z.string().max(1500),
   sources: z.array(source).min(1).max(300),
+  journal: z
+    .array(visit)
+    .max(500)
+    .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length)
+    .optional(),
   visited: z.iso.datetime().nullable(),
   photo: z.number().int().min(0).max(8).optional(),
 });
@@ -163,7 +180,18 @@ export function merge(a: Place, b: Place): Place {
   return record.parse({
     ...a,
     point: a.point ?? b.point,
-    visited: a.visited ?? b.visited,
+    visited: [a.visited, b.visited].filter(Boolean).sort().at(-1) ?? null,
+    journal:
+      a.journal || b.journal
+        ? [
+            ...new Map(
+              [...(b.journal || []), ...(a.journal || [])].map((v) => [
+                v.id,
+                v,
+              ]),
+            ).values(),
+          ]
+        : undefined,
     tags:
       a.tags || b.tags
         ? [...new Set([...(a.tags || []), ...(b.tags || [])])]
@@ -191,7 +219,7 @@ export function backup(places: Place[], mode: Mode) {
   };
 }
 export function restore(raw: string, mode: Mode, current: Place[]) {
-  if (raw.length > 8000000) throw Error();
+  if (raw.length > backupLimit) throw Error();
   const data = z
     .object({
       schemaVersion: z.literal(1),

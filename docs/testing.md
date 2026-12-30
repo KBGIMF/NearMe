@@ -10,7 +10,7 @@
 | npm run test:integration | 模拟 IndexedDB、并发写入及模拟网关服务 |
 | npm run test:e2e | 使用生产构建测试手机流程，默认 Windows Edge，CI 用 Playwright Chromium |
 | npm run test:ocr | 使用真实本地识别引擎运行双店示例 |
-| npm run test:live | 单独调用一次真实高德地点检索，需合法 Key，可能消耗额度 |
+| npm run test:live | 分别调用一次真实高德地点检索和坐标转换，需合法 Key，可能消耗额度 |
 
 浏览器测试默认使用本机 Edge。其他环境安装 Playwright Chromium 后设置 CI=true。生产预览端口为 48326。在该端口运行 npm run preview -- --host 127.0.0.1 --port 48326 后，可用 npm run capture 重新生成演示 GIF 和截图。
 

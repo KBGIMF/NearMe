@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Route,
   Shuffle,
   Bookmark,
   Map as MapIcon,
@@ -33,6 +34,7 @@ import {
   displayDistance,
   nearby,
   drawPlace,
+  backupLimit,
   backup,
   restore,
   merge,
@@ -51,7 +53,10 @@ import { MapView } from "./Map";
 import { Coordinates, PlaceFields } from "./forms";
 import { ImportPlace } from "./Import";
 import { locate, convert } from "./services";
+import { Walk } from "./Walk";
+import { Journal } from "./Journal";
 import "./style.css";
+import "./trips.css";
 const asset = import.meta.env.BASE_URL;
 function Photo({ p }: { p: Place }) {
   const I = icons[p.category];
@@ -112,6 +117,9 @@ function Modal({
 }
 const date = (s: string) => new Date(s).toLocaleDateString("zh-CN");
 type Panel =
+  | "walk"
+  | "journal"
+  | "diary"
   | "settings"
   | "add"
   | "position"
@@ -124,6 +132,7 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   const demo = mode === "demo";
   const [repo] = useState(() => repository(mode));
   const [places, setPlaces] = useState<Place[]>([]);
+  const [shared, receive] = useState<{ text: string; files: File[] }>();
   const [ready, setReady] = useState(false);
   const [center, setCenter] = useState<Point | null>(
     demo ? spots[0].point : null,
@@ -180,6 +189,7 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   const pending = places.filter((p) => !p.point).length;
   const active = list.find((p) => p.id === selected);
   const close = () => {
+    receive(undefined);
     setTab("");
     setPicked(false);
     setWarning("");
@@ -219,10 +229,42 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
         alert("另一个标签页已更新收藏。请刷新后再试。");
         return false;
       }
-      alert("保存失败，请检查空间、坐标来源或字段长度，原数据未变。");
+      alert(
+        err instanceof Error && err.message === "超过备份上限"
+          ? "本机收藏已达到 48 MB 或 5000 条上限。请先导出备份，再整理旧照片或记录。"
+          : "保存失败，请检查空间、坐标来源或字段长度，原数据未变。",
+      );
       return false;
     }
   }
+  useEffect(() => {
+    if (!ready || demo || !native || location.hash !== "#share") return;
+    history.replaceState(null, "", "/");
+    async function collect() {
+      const { text, count } = await (await fetch("/incoming")).json();
+      const files: File[] = [];
+      for (let i = 0; i < count; i++) {
+        const res = await fetch("/incoming/" + i);
+        const blob = await res.blob();
+        if (
+          !res.ok ||
+          !blob.size ||
+          blob.size > 12582912 ||
+          !["image/png", "image/jpeg", "image/webp"].includes(blob.type)
+        )
+          throw Error();
+        files.push(new File([blob], "share-" + i, { type: blob.type }));
+      }
+      if (!files.length && !text) throw Error();
+      receive({ text, files });
+      setTab("add");
+    }
+    collect().catch(() =>
+      alert(
+        "分享读取失败，请分享文字或最多 6 张 12 MB 以内的 JPG、PNG、WebP 图片。",
+      ),
+    );
+  }, [ready, demo]);
   function library(value: boolean) {
     setAll(value);
     setTag("");
@@ -306,7 +348,7 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   }
   async function remove(p: Place) {
     if (
-      confirm("删除这个地点及其来源记录？") &&
+      confirm("删除这个地点、手帐及其来源记录？") &&
       (await persist(places.filter((a) => a !== p)))
     ) {
       close();
@@ -334,7 +376,7 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   async function restoreFile(file?: File) {
     if (!file) return;
     try {
-      if (file.size > 8000000) throw Error();
+      if (file.size > backupLimit) throw Error();
       const r = restore(await file.text(), mode, places);
       if (
         confirm(
@@ -355,9 +397,13 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
     }
   }
   function download() {
-    const blob = new Blob([JSON.stringify(backup(places, mode), null, 2)], {
+    const blob = new Blob([JSON.stringify(backup(places, mode))], {
       type: "application/json",
     });
+    if (native) {
+      void blob.text().then((text) => native.save(text));
+      return;
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download =
@@ -433,6 +479,9 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   );
   const locationPanel = tab === "position";
   const title = {
+    walk: "附近散步路线",
+    journal: "写探店手帐",
+    diary: "我的探店手帐",
     settings: "我的地图与数据",
     add: "新增收藏",
     position: "选择参考位置",
@@ -529,6 +578,15 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
               </h1>
               {!all ? (
                 <div className="nearTools">
+                  <button
+                    className="shuffle"
+                    aria-label="散步路线"
+                    title="散步路线"
+                    onClick={() => setTab("walk")}
+                  >
+                    <Route size={16} />
+                    <span>路线</span>
+                  </button>
                   {list.some((item) => !item.visited) && (
                     <button
                       className="shuffle"
@@ -546,9 +604,15 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                   </button>
                 </div>
               ) : (
-                <button className="link" onClick={() => setTab("settings")}>
-                  数据管理 <ChevronRight size={16} />
-                </button>
+                <>
+                  <button className="link" onClick={() => setTab("diary")}>
+                    <BookOpen size={16} />
+                    手帐
+                  </button>
+                  <button className="link" onClick={() => setTab("settings")}>
+                    数据管理 <ChevronRight size={16} />
+                  </button>
+                </>
               )}
             </div>
             {all && (
@@ -732,11 +796,26 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
         >
           {(tab === "add" || tab === "confirm") && (
             <ImportPlace
+              shared={shared}
               demo={demo}
               save={save}
               stash={stash}
               close={close}
               edit={tab === "confirm" ? p : undefined}
+            />
+          )}
+          {tab === "walk" && <Walk start={center} places={list} />}
+          {(tab === "journal" || tab === "diary") && (
+            <Journal
+              places={places}
+              place={tab === "journal" ? p : undefined}
+              open={(item) => {
+                setSelected(item.id);
+                setTab("journal");
+              }}
+              save={(row) =>
+                persist(places.map((item) => (item.id === row.id ? row : item)))
+              }
             />
           )}
           {tab === "filter" && (
@@ -875,7 +954,7 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                 />
               </label>
               <p>
-                备份为明文，可能包含私人备注和位置。只能恢复到相同空间，导入时合并重复记录。受限坐标不会导出。
+                备份为明文，可能包含私人备注、手帐照片和位置。只能恢复到相同空间，导入时合并重复记录。受限坐标不会导出。
               </p>
               {!demo && (
                 <>
@@ -1016,6 +1095,10 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                   <MapPin />
                   {p.address || "暂无地址，复制地点名称"}
                   <Copy />
+                </button>
+                <button className="option" onClick={() => setTab("journal")}>
+                  <BookOpen />
+                  探店手帐 · {p.journal?.length || 0} 篇<ChevronRight />
                 </button>
                 <h3>收藏来源 · {p.sources.length}</h3>
                 {p.sources.map((s) => (
@@ -1194,9 +1277,13 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
 function navigationLink(p?: Place) {
   return p ? navigation(p) : null;
 }
+const native = (
+  window as Window & { NearMe?: { save: (text: string) => void } }
+).NearMe;
 function Root() {
   const [mode, update] = useState<Mode>(() => {
     try {
+      if (native && location.hash === "#share") return "personal";
       return localStorage.getItem("near-mode") === "personal"
         ? "personal"
         : "demo";
@@ -1216,5 +1303,5 @@ function Root() {
   return <App key={mode} mode={mode} switchMode={toggle} />;
 }
 createRoot(document.getElementById("root")!).render(<Root />);
-if (import.meta.env.PROD && "serviceWorker" in navigator)
+if (!native && import.meta.env.PROD && "serviceWorker" in navigator)
   navigator.serviceWorker.register(asset + "sw.js");

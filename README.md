@@ -2,13 +2,15 @@
 
 **Turn shared text and screenshots into a personal map. Rediscover places you wanted to visit, right where you are.**
 
-[中文使用指南](README.zh-CN.md) · [Setup & privacy](docs/setup.md) · [Report a bug](https://github.com/KBGIMF/NearMe/issues)
+[Try the live demo](https://kbgimf.github.io/NearMe/) · [Android build](docs/android.md) · [中文使用指南](README.zh-CN.md) · [Setup & privacy](docs/setup.md) · [Report a bug](https://github.com/KBGIMF/NearMe/issues)
 
 <p align="center"><img width="300" src="docs/weekend.gif" alt="Twenty seconds in NearMe: a two-place screenshot, branch confirmation, nearby bookmarks and a visit stamp"></p>
 
 On Friday, a friend recommends the window seat at a café. On Saturday, the café is a short distance away. Tap its pin and see the original note, even if you forgot the name.
 
 NearMe is a mobile-first PWA with a Simplified Chinese interface. It opens in a fictional Hangzhou neighborhood with 12 sample places, three simulated locations and a reset button. No account, map key or location permission is required for this tour.
+
+Plan up to four stops with a time budget and estimated stay per place. Save dated notes and compressed photos in a local journal. The optional Android host accepts shared text, links and up to six screenshots, using the same UI and offline OCR. The public demo uses fictional data. Use a dedicated origin or the local Android build for private collections.
 
 ## Run locally
 

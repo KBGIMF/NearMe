@@ -33,15 +33,17 @@ export function ImportPlace({
   stash,
   close,
   edit,
+  shared,
 }: {
   demo: boolean;
   stash: (rows: Place[]) => Promise<boolean>;
   save: (p: Place, useAsCenter?: boolean) => Promise<boolean>;
   close: () => void;
   edit?: Place;
+  shared?: { text: string; files: File[] };
 }) {
-  const [tab, setTab] = useState(edit ? 2 : 0);
-  const [text, setText] = useState("");
+  const [tab, setTab] = useState(edit ? 2 : shared?.files.length ? 1 : 0);
+  const [text, setText] = useState(shared?.text || "");
   const [drafts, setDrafts] = useState<Draft[]>(
     edit
       ? [
@@ -160,6 +162,7 @@ export function ImportPlace({
       point: sessionOnly ? null : p?.point || null,
       sources: [...(edit?.sources || []), source],
       note: d.reason || edit?.note || "",
+      journal: edit?.journal,
       visited: edit?.visited || null,
       photo: demo ? p?.photo : undefined,
       tags: d.tags ?? (demo ? p?.tags : undefined),
@@ -264,6 +267,7 @@ export function ImportPlace({
           )}
           {tab === 1 && (
             <Screenshots
+              initial={shared?.files}
               demo={demo}
               busy={busy}
               setBusy={setBusy}

@@ -1,0 +1,54 @@
+.leg {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+.leg > b {
+  display: grid;
+  place-items: center;
+  background: #11644e;
+  color: white;
+  border-radius: 50%;
+  height: 34px;
+}
+.leg > div {
+  border-bottom: 1px dashed #a9bdae;
+  padding-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.leg .row {
+  font-size: 14px;
+}
+.memory {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  border-radius: 16px;
+}
+.memoryCard {
+  padding: 16px;
+  background: #faf7ee;
+  border-radius: 16px;
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.memoryCard p {
+  white-space: pre-wrap;
+}
+@media (max-width: 430px) {
+  .nearTools .shuffle span {
+    display: none;
+  }
+  .nearTools .shuffle {
+    padding: 6px;
+  }
+  .nearTools {
+    gap: 3px;
+  }
+  .sheetHead h1 {
+    font-size: 18px;
+  }
+}
