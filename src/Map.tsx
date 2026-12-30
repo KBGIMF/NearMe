@@ -28,6 +28,9 @@ export function MapView(props: Props) {
   const [pan, setPan] = useState([0, 0]);
   const drag = useRef<number[]>([]);
   const [group, setGroup] = useState<Place[]>([]);
+  const visibleGroup = group.filter((member) =>
+    places.some((p) => p.id === member.id),
+  );
   const point = center || demoPoint();
   const scale =
     zoom * Math.max(0.145, Math.min(size[0] / 2030, size[1] / 1770));
@@ -184,9 +187,9 @@ export function MapView(props: Props) {
               </button>
             );
           })}
-          {group.length > 0 && (
+          {visibleGroup.length > 0 && (
             <div className="group">
-              {group.map((p) => (
+              {visibleGroup.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => {

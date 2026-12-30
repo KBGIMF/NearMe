@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ImagePlus,
-  Lock,
+  LocateFixed,
   ClipboardPaste,
   PenLine,
   Plus,
@@ -20,20 +20,23 @@ import {
   type Place,
   type Candidate,
 } from "./domain";
-import { parse, blank, type Draft } from "./parser";
-import { recognize } from "./ocr";
-import { search } from "./services";
+import { parse, blank, parseScreenshots, type Draft } from "./parser";
+import { Screenshots } from "./Screenshots";
+import { Tags } from "./Tags";
+import { locate, search } from "./services";
 import { MapView } from "./Map";
 import { PlaceFields, Coordinates } from "./forms";
 const example = "杭州湖滨那家桂花咖啡，下次想去坐靠窗的位置";
 export function ImportPlace({
   demo,
   save,
+  stash,
   close,
   edit,
 }: {
   demo: boolean;
-  save: (p: Place) => Promise<boolean>;
+  stash: (rows: Place[]) => Promise<boolean>;
+  save: (p: Place, useAsCenter?: boolean) => Promise<boolean>;
   close: () => void;
   edit?: Place;
 }) {
@@ -49,6 +52,7 @@ export function ImportPlace({
             city: edit.city,
             category: edit.category,
             reason: edit.note,
+            tags: edit.tags,
             platform: "补充信息",
           },
         ]
@@ -61,21 +65,12 @@ export function ImportPlace({
   const [chosen, setChosen] = useState<Candidate>();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [image, setImage] = useState<File>();
-  const [preview, setPreview] = useState("");
-  const [crop, setCrop] = useState([0, 0]);
+  const [ocrPages, setOcrPages] = useState<string[]>([]);
+  const [accuracy, setAccuracy] = useState<number>();
+  const [ocrNote, setOcrNote] = useState("");
+  const [saving, setSaving] = useState(false);
   const [manual, setManual] = useState(false);
   const [pos, setPos] = useState<Point | null>(null);
-  const cancel = useRef<AbortController | null>(null);
-  useEffect(() => {
-    if (!image) return;
-    const url = URL.createObjectURL(image);
-    setPreview(url);
-    return () => {
-      URL.revokeObjectURL(url);
-      cancel.current?.abort();
-    };
-  }, [image]);
   useEffect(() => {
     document.querySelector("dialog")?.scrollTo(0, 0);
   }, [stage]);
@@ -85,44 +80,34 @@ export function ImportPlace({
     setStage("review");
     setError("");
   }
-  async function ocr() {
-    if (!image) return;
-    const ctrl = new AbortController();
-    cancel.current = ctrl;
-    setBusy("正在加载本地模型…");
+  function reviewImages(pages: string[], note: string) {
+    setOcrPages(pages);
+    const prior = text.match(/https?:\/\/[^\s，。；！、<>”]+/i)?.[0];
+    setOcrNote(
+      note +
+        (prior && pages.length > 1 && !note.includes("多图未自动关联")
+          ? " 多图未自动关联粘贴的链接，请逐条核对来源。"
+          : ""),
+    );
+    review(parseScreenshots(pages, prior));
+  }
+  async function useHere() {
+    setBusy("正在定位…");
     setError("");
-    const timeout = setTimeout(() => {
-      ctrl.abort();
-      setError("识别超过 15 秒，请裁剪后重试或手动添加。");
-      setBusy("");
-    }, 15000);
+    setChosen(undefined);
+    setPos(null);
+    setAccuracy(undefined);
+    setManual(false);
     try {
-      const value = await recognize(
-        image,
-        crop[0],
-        crop[1],
-        (p) => {
-          if (p < 0) {
-            ctrl.abort();
-            setBusy("");
-            setError("模型加载失败，请联网加载一次或改用手动输入。");
-          } else if (!ctrl.signal.aborted) setBusy("本机识别 " + p + "%");
-        },
-        ctrl.signal,
-      );
-      if (ctrl.signal.aborted) return;
-      if (!value) throw Error();
-      const prior = text.match(/https?:\/\/[^\s，。；！、<>”]+/i)?.[0];
-      setText(value);
-      review(
-        parse(value, true).map((row) => (prior ? { ...row, url: prior } : row)),
-      );
+      const { accuracy, ...pt } = await locate(100);
+      setAccuracy(accuracy);
+      setPos(pt);
     } catch {
-      if (!ctrl.signal.aborted)
-        setError("无法识别，请检查图片及离线模型，或手动填写。");
+      setError(
+        "未能获取 100 米以内的位置，请检查定位权限或稍后重试。也可暂存或手动输入。",
+      );
     } finally {
-      clearTimeout(timeout);
-      if (!ctrl.signal.aborted) setBusy("");
+      setBusy("");
     }
   }
   function change(i: number, item: Draft) {
@@ -140,6 +125,7 @@ export function ImportPlace({
     setBusy("查找中…");
     setError("");
     setManual(false);
+    setAccuracy(undefined);
     setChosen(undefined);
     setPos(null);
     setResults([]);
@@ -154,15 +140,7 @@ export function ImportPlace({
       setBusy("");
     }
   }
-  async function commit(p?: Candidate) {
-    if (!d.name.trim() && !d.url) {
-      setError("请至少填入地点名称或原链接");
-      return;
-    }
-    if (d.url && !link.safeParse(d.url).success) {
-      setError("链接无效，请检查或移除");
-      return;
-    }
+  function makePlace(d: Draft, p?: Candidate): Place {
     const origin = p?.point?.origin;
     const sessionOnly = origin === "amap" && !config.store;
     const source = {
@@ -184,13 +162,40 @@ export function ImportPlace({
       note: d.reason || edit?.note || "",
       visited: edit?.visited || null,
       photo: demo ? p?.photo : undefined,
+      tags: d.tags ?? (demo ? p?.tags : undefined),
     };
-    if (!(await save(row))) return;
-    if (drafts.length === 1) {
-      close();
+    return row;
+  }
+  async function commit(p?: Candidate, batch = false) {
+    const rows = batch ? drafts : [d];
+    if (saving || busy) return;
+    if (rows.some((row) => !row.name.trim() && !row.url)) {
+      setError("请为每条记录填写地点名称或链接。");
       return;
     }
+    if (rows.some((row) => row.url && !link.safeParse(row.url).success)) {
+      setError("链接无效，请检查或移除");
+      return;
+    }
+    setSaving(true);
+    try {
+      if (batch) {
+        if (await stash(rows.map((row) => makePlace(row)))) close();
+        return;
+      }
+      if (!(await save(makePlace(d, p), !!p?.point && accuracy !== undefined)))
+        return;
+      if (drafts.length === 1) {
+        close();
+        return;
+      }
+    } finally {
+      setSaving(false);
+    }
     setDrafts(drafts.slice(1));
+    setOcrPages([]);
+    setText("");
+    setOcrNote("");
     setStage("review");
     setError("");
   }
@@ -258,106 +263,12 @@ export function ImportPlace({
             </>
           )}
           {tab === 1 && (
-            <>
-              {demo && (
-                <button
-                  className="link"
-                  disabled={!!busy}
-                  onClick={async () => {
-                    try {
-                      const r = await fetch(
-                        import.meta.env.BASE_URL + "example.png",
-                      );
-                      if (!r.ok) throw Error();
-                      setImage(
-                        new File([await r.blob()], "example.png", {
-                          type: "image/png",
-                        }),
-                      );
-                      setCrop([0, 0]);
-                    } catch {
-                      setError("示例截图暂不可用");
-                    }
-                  }}
-                >
-                  试试双店攻略截图 ↗
-                </button>
-              )}
-              <label className="upload">
-                <ImagePlus />
-                选择攻略截图
-                <input
-                  type="file"
-                  disabled={!!busy}
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    if (
-                      f.size > 12582912 ||
-                      !["image/jpeg", "image/png", "image/webp"].includes(
-                        f.type,
-                      )
-                    ) {
-                      setError("请使用 12 MB 内的 JPG、PNG 或 WebP");
-                      return;
-                    }
-                    setError("");
-                    setCrop([0, 0]);
-                    setImage(f);
-                  }}
-                />
-              </label>
-              {preview && (
-                <>
-                  <img
-                    className="preview"
-                    src={preview}
-                    style={{
-                      clipPath: "inset(" + crop[0] + "% 0 " + crop[1] + "%)",
-                    }}
-                    alt="截图预览"
-                  />
-                  {crop.map((v, i) => (
-                    <label key={i}>
-                      裁去{i ? "底部" : "顶部"} {v}%
-                      <input
-                        type="range"
-                        min={0}
-                        max={45}
-                        value={v}
-                        onChange={(e) =>
-                          setCrop(
-                            crop.map((n, j) => (j === i ? +e.target.value : n)),
-                          )
-                        }
-                      />
-                    </label>
-                  ))}
-                </>
-              )}
-              <p>
-                <Lock size={14} /> 本机识别，不保存原图。首次需下载约 6 MB
-                模型与引擎。请先裁去私人聊天和手机号。
-              </p>
-              <button
-                className="primary full"
-                disabled={!image || !!busy}
-                onClick={ocr}
-              >
-                {busy || "识别截图"}
-              </button>
-              {busy && (
-                <button
-                  onClick={() => {
-                    cancel.current?.abort();
-                    setBusy("");
-                  }}
-                >
-                  停止识别
-                </button>
-              )}
-            </>
+            <Screenshots
+              demo={demo}
+              busy={busy}
+              setBusy={setBusy}
+              review={reviewImages}
+            />
           )}
           {tab === 2 && (
             <>
@@ -392,21 +303,59 @@ export function ImportPlace({
               ))}
             </div>
           )}
-          {text && (
+          {tab === 1 && ocrNote && <p className="notice">{ocrNote}</p>}
+          {tab === 1 &&
+            ocrPages.map(
+              (page, i) =>
+                page && (
+                  <details key={i}>
+                    <summary>查看识别原文 · 图 {i + 1}</summary>
+                    <textarea
+                      rows={5}
+                      value={page}
+                      onChange={(e) =>
+                        setOcrPages(
+                          ocrPages.map((t, j) =>
+                            j === i ? e.target.value : t,
+                          ),
+                        )
+                      }
+                    />
+                    <button
+                      className="link"
+                      onClick={() => {
+                        if (
+                          confirm("重新生成全部草稿，会覆盖手动修改。继续吗？")
+                        )
+                          reviewImages(ocrPages, ocrNote);
+                      }}
+                    >
+                      重新拆分并替换草稿
+                    </button>
+                  </details>
+                ),
+            )}
+          {tab === 0 && text && (
             <details>
-              <summary>查看{tab === 1 ? "识别" : "分享"}原文</summary>
+              <summary>查看分享原文</summary>
               <textarea
                 rows={5}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
               />
-              <button
-                className="link"
-                onClick={() => review(parse(text, tab === 1))}
-              >
+              <button className="link" onClick={() => review(parse(text))}>
                 重新拆分并替换草稿
               </button>
             </details>
+          )}
+          {drafts.length > 1 && (
+            <button
+              className="soft full"
+              disabled={saving || !!busy}
+              onClick={() => commit(undefined, true)}
+            >
+              全部暂存待确认（{drafts.length}）
+            </button>
           )}
           {drafts.map((item, i) => (
             <section key={i} className="draft">
@@ -436,6 +385,10 @@ export function ImportPlace({
                   }
                 />
               </label>
+              <Tags
+                value={item.tags}
+                onChange={(tags) => change(i, { ...item, tags })}
+              />
               <label>
                 来源
                 <input
@@ -480,6 +433,12 @@ export function ImportPlace({
                 setDrafts([
                   {
                     ...first,
+                    tags: [
+                      ...new Set([
+                        ...(first.tags || []),
+                        ...(second.tags || []),
+                      ]),
+                    ],
                     name: [first.name, second.name].join(" ").slice(0, 100),
                     address: first.address || second.address,
                     reason: [first.reason, second.reason]
@@ -500,11 +459,36 @@ export function ImportPlace({
               ? "查找仅发送第一个地点的名称和城市到部署服务及高德。请先移除私人信息。"
               : "当前仅在本机处理。"}
           </p>
+          {!demo && (
+            <button
+              className="soft full"
+              disabled={saving || !!busy || !d.name.trim()}
+              onClick={() => {
+                setResults([]);
+                setStage("match");
+                useHere();
+              }}
+            >
+              <LocateFixed />
+              我在店里，用当前位置
+            </button>
+          )}
+          {!demo && (
+            <small>仅获取一次定位，核对后才会把坐标保存到这条收藏。</small>
+          )}
           <div className="actions">
-            <button className="soft" disabled={!!busy} onClick={() => commit()}>
+            <button
+              className="soft"
+              disabled={saving || !!busy}
+              onClick={() => commit()}
+            >
               暂存待确认
             </button>
-            <button className="primary" disabled={!!busy} onClick={find}>
+            <button
+              className="primary"
+              disabled={saving || !!busy}
+              onClick={find}
+            >
               {busy || (!demo && !config.online ? "手动确认坐标" : "查找地点")}
             </button>
           </div>
@@ -514,12 +498,15 @@ export function ImportPlace({
         <>
           <h2>确认「{d.name}」的位置</h2>
           <p>
-            {d.city} ·{" "}
-            {results.length
-              ? "找到 " + results.length + " 家，请核对分店与地址"
-              : demo || config.online
-                ? "未匹配到门店，请改关键词或手动选点"
-                : "未配置在线检索。可填入自有坐标，或暂存待确认。"}
+            {d.city && d.city + " · "}
+            {busy ||
+              (accuracy !== undefined
+                ? "定位精度约 " + accuracy + " 米，请确认你就在此地。"
+                : results.length
+                  ? "找到 " + results.length + " 家，请核对分店与地址"
+                  : demo || config.online
+                    ? "未匹配到门店，请改关键词或手动选点"
+                    : "未配置在线检索。可填入自有坐标，或暂存待确认。")}
           </p>
           {mapCenter && (
             <div className="smallmap">
@@ -529,6 +516,7 @@ export function ImportPlace({
                 center={mapCenter}
                 change={(p) => {
                   setManual(true);
+                  setAccuracy(undefined);
                   setChosen(undefined);
                   setPos(p);
                 }}
@@ -562,10 +550,19 @@ export function ImportPlace({
               </span>
             </button>
           ))}
-          {!demo && (
+          {!demo &&
+            !busy &&
+            (accuracy !== undefined || error.startsWith("未能获取")) && (
+              <button className="link" onClick={useHere}>
+                重新定位
+              </button>
+            )}
+          {!demo && !busy && (
             <button
               className="link"
               onClick={() => {
+                setAccuracy(undefined);
+                setError("");
                 setManual(true);
                 setChosen(undefined);
                 setPos(null);
@@ -592,6 +589,7 @@ export function ImportPlace({
           <div className="row">
             <button
               className="link"
+              disabled={!!busy || saving}
               onClick={() => {
                 setError("");
                 setStage("review");
@@ -599,14 +597,21 @@ export function ImportPlace({
             >
               修改关键词
             </button>
-            <button className="link" onClick={() => commit()}>
+            <button
+              className="link"
+              disabled={!!busy || saving}
+              onClick={() => commit()}
+            >
               暂存待确认
             </button>
           </div>
           <button
             className="primary full"
             disabled={
-              (!chosen && !pos) || (!!pos && !coord.safeParse(pos).success)
+              saving ||
+              !!busy ||
+              (!chosen && !pos) ||
+              (!!pos && !coord.safeParse(pos).success)
             }
             onClick={() =>
               commit(

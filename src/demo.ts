@@ -126,6 +126,21 @@ const sample: [
     "小红书",
   ],
 ];
+// Tags for legacy demo records are only supplied when the original seed is still identifiable.
+export function withDemoTags(places: Place[]) {
+  const original = new Map(seed().map((place) => [place.id, place]));
+  return places.map((place) => {
+    const match = original.get(place.id);
+    if (
+      !match ||
+      place.tags !== undefined ||
+      place.name !== match.name ||
+      place.sources[0]?.id !== match.sources[0].id
+    )
+      return place;
+    return { ...place, tags: match.tags };
+  });
+}
 export function seed(): Place[] {
   return sample.map(
     ([name, address, category, x, y, photo, reason, platform], i) => {
@@ -137,6 +152,20 @@ export function seed(): Place[] {
         address,
         category,
         photo,
+        tags: [
+          ["适合独处", "周末"],
+          ["雨天", "周末"],
+          ["早餐"],
+          ["日落", "散步"],
+          ["适合独处", "雨天"],
+          ["午餐"],
+          ["下午茶"],
+          ["散步"],
+          ["雨天"],
+          ["周末"],
+          ["周末"],
+          ["下午茶"],
+        ][i],
         point: demoPoint(x, y),
         note: "",
         visited: i === 8 ? at : null,

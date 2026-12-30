@@ -6,7 +6,7 @@ import {
   type Place,
   type Mode,
 } from "./domain";
-import { seed } from "./demo";
+import { seed, withDemoTags } from "./demo";
 export function repository(mode: Mode) {
   let revision = 0;
   const db = new Dexie("near-me-" + mode);
@@ -21,7 +21,9 @@ export function repository(mode: Mode) {
           await meta.put({ key: "ready" });
         }
         revision = (await meta.get("revision"))?.value ?? 0;
-        return (await places.toArray()).map((p) =>
+        const rows = await places.toArray();
+        if (mode === "demo") return withDemoTags(rows);
+        return rows.map((p) =>
           p.point?.origin === "amap" && !config.store ? withoutProvider(p) : p,
         );
       });

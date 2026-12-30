@@ -32,6 +32,9 @@ Open the local address printed by Vite. Select **＋ → 截图 → 试试双店
 
 ## Save and find
 
+- Narrow the list by custom tags such as a rainy day or a weekend. Tap **帮我选** to pick an unvisited place within the current filters.
+- Process up to six screenshots sequentially. Review the results and save the batch as pending, even if one image fails.
+- Already at the venue? Request a single GPS fix and confirm the location without a map key. The app rejects fixes with reported uncertainty above 100 m.
 - Paste share text from Xiaohongshu, Douyin or WeChat. A bare link can stay pending until you add text or a screenshot.
 - Review names, city, notes and branches. Merge repeated saves while keeping the sources.
 - Filter by category or straight-line distance, drag the map, then select a new center. Mark visits manually.

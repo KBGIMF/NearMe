@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Shuffle,
   Bookmark,
   Map as MapIcon,
   Plus,
@@ -31,6 +32,7 @@ import {
   distance,
   displayDistance,
   nearby,
+  drawPlace,
   backup,
   restore,
   merge,
@@ -41,6 +43,7 @@ import {
   type Place,
   type Point,
 } from "./domain";
+import { Tags } from "./Tags";
 import { repository } from "./storage";
 import { spots, seed } from "./demo";
 import { icons, colors } from "./visual";
@@ -128,6 +131,11 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   const [all, setAll] = useState(false);
   const [cat, setCat] = useState("全部"),
     [radius, setRadius] = useState(2000);
+  const [tag, setTag] = useState("");
+  const [unvisited, setUnvisited] = useState(false);
+  const [picked, setPicked] = useState(false);
+  const tags = [...new Set(places.flatMap((p) => p.tags || []))];
+  const activeTag = tags.includes(tag) ? tag : "";
   const [status, setStatus] = useState("全部"),
     [q, setQ] = useState("");
   const [selected, setSelected] = useState(demo ? "d0" : "");
@@ -145,12 +153,15 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   const filtered = places.filter(
     (p) =>
       (cat === "全部" || cat === p.category) &&
+      (!activeTag || p.tags?.includes(activeTag)) &&
+      (all || !unvisited || !p.visited) &&
       (!q ||
         [
           p.name,
           p.city,
           p.address,
           p.note,
+          ...(p.tags || []).flatMap((t) => [t, "#" + t]),
           ...p.sources.flatMap((s) => [s.reason, s.platform, s.excerpt]),
         ]
           .join(" ")
@@ -170,6 +181,7 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   const active = list.find((p) => p.id === selected);
   const close = () => {
     setTab("");
+    setPicked(false);
     setWarning("");
   };
   useEffect(() => {
@@ -213,12 +225,36 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   }
   function library(value: boolean) {
     setAll(value);
+    setTag("");
+    setUnvisited(false);
     setCat("全部");
     setQ("");
     setStatus("全部");
     setHeight(45);
   }
-  async function save(row: Place) {
+  async function stash(records: Place[]) {
+    if (
+      !confirm(
+        "将 " +
+          records.length +
+          " 条文字和链接保存到待确认？不会保存截图，暂不加入地图。",
+      )
+    )
+      return false;
+    if (!(await persist([...records, ...places]))) return false;
+    library(true);
+    setStatus("待确认");
+    notify("已暂存 " + records.length + " 个地点");
+    return true;
+  }
+  function pickOne() {
+    const choice = drawPlace(list, picked ? selected : undefined);
+    if (choice) {
+      setPicked(true);
+      choose(choice, true);
+    }
+  }
+  async function save(row: Place, useAsCenter = false) {
     const old = places.find((p) => p.id !== row.id && duplicate(row, p));
     if (old) {
       if (
@@ -237,7 +273,11 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
     );
     if (!(await persist([row, ...rows]))) return false;
     setSelected(row.id);
-    library(!row.point || !center || distance(center, row.point) > radius);
+    if (useAsCenter && row.point) {
+      setCenter(row.point);
+      library(false);
+    } else
+      library(!row.point || !center || distance(center, row.point) > radius);
     notify(
       old
         ? "已合并收藏与来源"
@@ -277,7 +317,8 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   function changeCenter(point: Point) {
     setCenter(point);
     setSelected("");
-    library(false);
+    if (all) library(false);
+    else setHeight(45);
     close();
   }
   async function position() {
@@ -356,6 +397,22 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   );
   const categoryBar = (
     <div className="chips">
+      {activeTag && (
+        <button
+          className="on"
+          aria-label="取消标签筛选"
+          onClick={() => setTag("")}
+        >
+          #{activeTag}
+          <X size={14} />
+        </button>
+      )}
+      {!all && unvisited && (
+        <button className="on" onClick={() => setUnvisited(false)}>
+          未去过
+          <X size={14} />
+        </button>
+      )}
       {["全部", ...categories].map((c, i) => {
         const I = i ? icons[categories[i - 1]] : Layers;
         return (
@@ -379,9 +436,9 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
     settings: "我的地图与数据",
     add: "新增收藏",
     position: "选择参考位置",
-    detail: demo ? "地点详情 · 演示" : "地点详情",
+    detail: (picked ? "今天就去这里" : "地点详情") + (demo ? " · 演示" : ""),
     edit: "编辑收藏",
-    filter: "附近范围",
+    filter: "筛选附近收藏",
     confirm: "补充地点",
     "": "",
   }[tab];
@@ -471,10 +528,23 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                 {all ? "我的收藏" : "附近想去"} <em>{list.length}</em>
               </h1>
               {!all ? (
-                <button className="range" onClick={() => setTab("filter")}>
-                  <ListFilter size={16} />
-                  {displayDistance(radius)} 内<ChevronDown size={14} />
-                </button>
+                <div className="nearTools">
+                  {list.some((item) => !item.visited) && (
+                    <button
+                      className="shuffle"
+                      onClick={pickOne}
+                      aria-label="帮我选一个"
+                      title="从附近未去过的收藏中挑选"
+                    >
+                      <Shuffle size={16} />
+                      <span>帮我选</span>
+                    </button>
+                  )}
+                  <button className="range" onClick={() => setTab("filter")}>
+                    <ListFilter size={16} />
+                    {displayDistance(radius)} 内<ChevronDown size={14} />
+                  </button>
+                </div>
               ) : (
                 <button className="link" onClick={() => setTab("settings")}>
                   数据管理 <ChevronRight size={16} />
@@ -486,11 +556,24 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                 <div className="search">
                   <Search />
                   <input
-                    placeholder="搜索名称、城市、来源或收藏理由"
+                    placeholder="搜索名称、城市、标签、来源或收藏理由"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                   />
                 </div>
+                {tags.length > 0 && (
+                  <div className="tagList tagFilter">
+                    {tags.map((t) => (
+                      <button
+                        key={t}
+                        aria-pressed={activeTag === t}
+                        onClick={() => setTag(activeTag === t ? "" : t)}
+                      >
+                        #{t}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="tabs">
                   {["全部", "想去", "待确认", "去过"].map((s) => (
                     <button
@@ -547,6 +630,11 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                           <b>“</b>
                           {why(item)}
                         </div>
+                        {all && item.tags?.length ? (
+                          <div className="cardTags">
+                            {item.tags.map((t) => "#" + t).join("　")}
+                          </div>
+                        ) : null}
                         <small>
                           <i
                             className={"source s" + src.platform.slice(0, 3)}
@@ -571,7 +659,9 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                 <Compass size={36} />
                 <h3>
                   {all
-                    ? "这里还没有收藏"
+                    ? places.length
+                      ? "没有符合条件的收藏"
+                      : "这里还没有收藏"
                     : !center
                       ? "从选择位置开始"
                       : "附近没有匹配的收藏"}
@@ -582,6 +672,15 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                       ? "只在你点按后定位，也可以手动设置中心。"
                       : "待确认或坐标系不同的地点只在「我的收藏」显示。"}
                   </p>
+                )}
+                {(activeTag ||
+                  unvisited ||
+                  q ||
+                  status !== "全部" ||
+                  cat !== "全部") && (
+                  <button className="link" onClick={() => library(all)}>
+                    清除筛选条件
+                  </button>
                 )}
                 {!all &&
                   (!center ? (
@@ -635,13 +734,39 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
             <ImportPlace
               demo={demo}
               save={save}
+              stash={stash}
               close={close}
               edit={tab === "confirm" ? p : undefined}
             />
           )}
           {tab === "filter" && (
             <div className="flow">
-              <p>按直线距离筛选，未去过的地点排在前面。</p>
+              <label className="onlyNew">
+                <input
+                  type="checkbox"
+                  checked={unvisited}
+                  onChange={(e) => setUnvisited(e.target.checked)}
+                />
+                只看没去过的
+              </label>
+              {tags.length > 0 && (
+                <>
+                  <h3>按标签找</h3>
+                  <div className="tagList">
+                    {["", ...tags].map((t) => (
+                      <button
+                        key={t}
+                        aria-pressed={activeTag === t}
+                        onClick={() => setTag(activeTag === t ? "" : t)}
+                      >
+                        {t ? "#" + t : "不限标签"}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+              <h3>直线距离</h3>
+              <p>点击距离返回地图，未去过的地点排在前面。</p>
               {[500, 1000, 2000, 5000, 10000].map((r) => (
                 <button
                   className={"option " + (r === radius ? "on" : "")}
@@ -832,6 +957,42 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                       : "请设同坐标系中心"}
                   {!demo && p.point ? " · " + p.point.crs : ""}
                 </p>
+                {p.tags?.length ? (
+                  <div className="tagList">
+                    {p.tags.map((t) => (
+                      <button
+                        key={t}
+                        title="查看同标签收藏"
+                        onClick={() => {
+                          library(all);
+                          setTag(t);
+                          close();
+                        }}
+                      >
+                        #{t}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {picked && (
+                  <div className="pickNote">
+                    <span>从当前范围内未去过的收藏中抽选</span>
+                    {list.some(
+                      (item) => !item.visited && item.id !== selected,
+                    ) && (
+                      <button
+                        className="link"
+                        onClick={() => {
+                          pickOne();
+                          document.querySelector("dialog")?.scrollTo(0, 0);
+                        }}
+                      >
+                        <Shuffle />
+                        换一个
+                      </button>
+                    )}
+                  </div>
+                )}
                 <blockquote>
                   <strong>当时为什么想去？</strong>
                   <div>“{why(p)}”</div>
@@ -968,6 +1129,10 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                 data={edit}
                 update={(v) => setEdit({ ...edit, ...v })}
               />
+              <Tags
+                value={edit.tags}
+                onChange={(tags) => setEdit({ ...edit, tags })}
+              />
               <label>
                 收藏备注
                 <textarea
@@ -995,6 +1160,7 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                     )
                   ) {
                     setTab("detail");
+                    setPicked(false);
                     if (changed) library(true);
                   }
                 }}

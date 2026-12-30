@@ -53,6 +53,16 @@ const source = z.object({
   at: z.iso.datetime(),
 });
 export type Source = z.infer<typeof source>;
+export function splitTags(text: string) {
+  return [
+    ...new Set(
+      text
+        .split(/[，,、\n]+/)
+        .map((t) => t.trim().replace(/^#+/, "").trim())
+        .filter(Boolean),
+    ),
+  ];
+}
 export const record = z.object({
   id,
   name: text.min(1),
@@ -60,6 +70,18 @@ export const record = z.object({
   address: text,
   category: z.enum(categories),
   point: coord.nullable(),
+  tags: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(18)
+        .regex(/^[^，,、\n]+$/),
+    )
+    .max(48)
+    .transform((tags) => [...new Set(tags)])
+    .optional(),
   note: z.string().max(1500),
   sources: z.array(source).min(1).max(300),
   visited: z.iso.datetime().nullable(),
@@ -68,7 +90,7 @@ export const record = z.object({
 export type Place = z.infer<typeof record>;
 export type Candidate = Pick<
   Place,
-  "name" | "city" | "address" | "point" | "category" | "photo"
+  "name" | "city" | "address" | "point" | "category" | "photo" | "tags"
 >;
 export const last = (p: Place) => p.sources[p.sources.length - 1];
 export const why = (p: Place) =>
@@ -110,6 +132,12 @@ export function nearby(places: Place[], center: Point | null, radius: number) {
         distance(a.point, center) - distance(b.point, center),
     );
 }
+export function drawPlace(list: Place[], previous?: string) {
+  const options = list.filter((p) => p.point && !p.visited);
+  const pool =
+    options.length > 1 ? options.filter((p) => p.id !== previous) : options;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
 export function duplicate(a: Place, b: Place) {
   return (
     a.id === b.id ||
@@ -136,6 +164,10 @@ export function merge(a: Place, b: Place): Place {
     ...a,
     point: a.point ?? b.point,
     visited: a.visited ?? b.visited,
+    tags:
+      a.tags || b.tags
+        ? [...new Set([...(a.tags || []), ...(b.tags || [])])]
+        : undefined,
     sources,
     note,
   });

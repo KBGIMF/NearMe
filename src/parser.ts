@@ -4,6 +4,7 @@ export type Draft = {
   city: string;
   address: string;
   category: Category;
+  tags?: string[];
   platform: string;
   reason: string;
   url: string;
@@ -25,6 +26,17 @@ export function classify(name: string): Category {
   if (/书店|书房|书屋/.test(name)) return "书店";
   if (/码头|桥|公园|巷|摄影|景区/.test(name)) return "拍照";
   return "其他";
+}
+export function parseScreenshots(pages: string[], prior = "") {
+  return pages.flatMap((page, i) => {
+    if (!page.trim()) return [];
+    return parse(page, true).map((row) => ({
+      ...row,
+      url: row.url || (pages.length === 1 ? prior : ""),
+      platform:
+        pages.length > 1 ? row.platform + " · 图 " + (i + 1) : row.platform,
+    }));
+  });
 }
 export function parse(text: string, screenshot = false): Draft[] {
   const url = text.match(/https?:\/\/[^\s，。；！、<>”]+/i)?.[0] || "";

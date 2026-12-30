@@ -1,13 +1,26 @@
 import { config, coord, type Point, type Candidate } from "./domain";
 import { seed } from "./demo";
 import { classify } from "./parser";
-export function locate(): Promise<Point> {
+export function locate(maxError = 1000): Promise<Point & { accuracy: number }> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject();
     navigator.geolocation.getCurrentPosition(
       ({ coords: c }) => {
-        if (!Number.isFinite(c.accuracy) || c.accuracy > 1000) return reject();
-        resolve({ x: c.longitude, y: c.latitude, crs: "WGS84", origin: "own" });
+        if (
+          !Number.isFinite(c.accuracy) ||
+          c.accuracy < 0 ||
+          c.accuracy > maxError ||
+          !Number.isFinite(c.latitude) ||
+          !Number.isFinite(c.longitude)
+        )
+          return reject();
+        resolve({
+          accuracy: Math.ceil(c.accuracy),
+          x: c.longitude,
+          y: c.latitude,
+          crs: "WGS84",
+          origin: "own",
+        });
       },
       reject,
       { timeout: 9000, maximumAge: 0, enableHighAccuracy: true },

@@ -11,6 +11,17 @@ it("隔离、持久化和事务", async () => {
   await expect(b.save(seed())).rejects.toThrow();
   const other = repository("demo");
   await other.read();
+  const [first, second, third] = seed();
+  await a.save([
+    { ...first, note: "自己的备注", tags: undefined },
+    { ...second, tags: [] },
+    { ...third, name: "自定义名称", tags: undefined },
+  ]);
+  expect(await a.read()).toMatchObject([
+    { note: "自己的备注", tags: first.tags },
+    { tags: [] },
+    { name: "自定义名称", tags: undefined },
+  ]);
   await a.save([]);
   a.close();
   await expect(other.save(seed())).rejects.toThrow("stale");

@@ -957,6 +957,107 @@ blockquote strong {
   color: #ffc895;
   margin-left: 12px;
 }
+
+.nearTools,
+.shuffle,
+.pickNote {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.shuffle {
+  color: #99502a;
+  background: #fff0e2;
+  border-radius: 24px;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pickNote {
+  justify-content: space-between;
+  border-radius: 14px;
+  color: var(--green);
+  padding: 8px 12px;
+  background: #edf5ed;
+  font-size: 13px;
+}
+.pickNote button {
+  white-space: nowrap;
+}
+.tagEditor {
+  display: grid;
+  gap: 7px;
+}
+.tagList {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.tagList button {
+  background: #e9f3ec;
+  color: var(--green);
+  padding: 7px 11px;
+  font-size: 13px;
+  border-radius: 16px;
+}
+.tagList button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+.tagFilter {
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  padding-bottom: 9px;
+  scrollbar-width: thin;
+}
+.tagFilter button {
+  white-space: nowrap;
+}
+.cardTags {
+  font-size: 12px;
+  color: var(--green);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 6px;
+}
+label.onlyNew {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+.onlyNew input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--green);
+}
+.cropPreview {
+  display: flex;
+  justify-content: center;
+  background: #e1e9e3;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.cropPreview .preview {
+  width: auto;
+  max-width: 100%;
+  object-fit: fill;
+}
+@media (max-width: 760px) {
+  .shuffle {
+    font-size: 12px;
+    padding: 8px 10px;
+  }
+  .tagFilter {
+    scrollbar-width: none;
+  }
+}
+@media (max-width: 368px), (min-width: 761px) and (max-width: 1220px) {
+  .shuffle span {
+    display: none;
+  }
+}
 @keyframes appear {
   from {
     opacity: 0;
