@@ -13,6 +13,7 @@ import { spots } from "./demo";
 type Props = {
   demo: boolean;
   center: Point | null;
+  locationLabel?: string;
   places: Place[];
   selected?: string;
   select: (p: Place) => void;
@@ -222,7 +223,7 @@ export function MapView(props: Props) {
               {demo
                 ? "杭州 · " + (label || "自选位置")
                 : center
-                  ? "自选位置"
+                  ? props.locationLabel || "自选位置"
                   : "选择位置"}
               <ChevronDown size={15} />
             </button>
@@ -256,8 +257,12 @@ export function MapView(props: Props) {
               <Minus />
             </button>
             <button
-              title="回到中心"
+              title={demo || pick ? "回到中心" : "定位与参考位置"}
               onClick={() => {
+                if (!demo && !pick) {
+                  props.location();
+                  return;
+                }
                 setPan([0, 0]);
                 setZoom(1);
               }}

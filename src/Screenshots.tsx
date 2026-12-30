@@ -225,8 +225,11 @@ export function Screenshots({
         </>
       )}
       <p>
-        <Lock size={14} /> 逐张在本机识别，不保存原图。首次下载约 6
-        MB。请逐张裁去私人聊天和手机号。
+        <Lock size={14} /> 逐张在本机识别，不保存原图。
+        {import.meta.env.MODE === "offline"
+          ? "识别模型已随应用安装。"
+          : "首次下载约 6 MB。"}
+        请逐张裁去私人聊天和手机号。
       </p>
       {error && <p role="alert">{error}</p>}
       <button className="primary full" disabled={!page || !!busy} onClick={run}>

@@ -18,18 +18,40 @@ public final class Main extends Activity {
     private final List<Uri> images = new ArrayList<>();
     private String text = "", backup;
     private ValueCallback<Uri[]> chooser;
-    private GeolocationPermissions.Callback gps;
-    private String gpsOrigin;
+    private Position position;
+    private static final boolean ASSISTED = false;
+
+    private static String message(Intent intent) {
+        StringBuilder result=new StringBuilder();
+        Set<String> parts=new LinkedHashSet<>();
+        for(String key:new String[]{Intent.EXTRA_SUBJECT,Intent.EXTRA_TITLE,Intent.EXTRA_TEXT,Intent.EXTRA_PROCESS_TEXT}){
+            CharSequence value=intent.getCharSequenceExtra(key);
+            if(value!=null)parts.add(value.toString().trim());
+        }
+        if(parts.isEmpty() && intent.getStringExtra(Intent.EXTRA_HTML_TEXT)!=null)
+            parts.add(android.text.Html.fromHtml(intent.getStringExtra(Intent.EXTRA_HTML_TEXT),0).toString());
+        ClipData clip=intent.getClipData();
+        if(clip!=null)for(int i=0;i<clip.getItemCount();i++){
+            ClipData.Item item=clip.getItemAt(i);
+            if(item.getText()!=null)parts.add(item.getText().toString().trim());
+            if(item.getUri()!=null && ("https".equals(item.getUri().getScheme()) || "http".equals(item.getUri().getScheme())))
+                parts.add(item.getUri().toString());
+        }
+        for(String part:parts)if(!part.isEmpty() && result.indexOf(part)<0){
+            if(result.length()>0)result.append("\n");
+            result.append(part);
+            if(result.length()>12000)throw new IllegalArgumentException();
+        }
+        return result.toString();
+    }
 
     private void readShare(Intent intent) {
-        CharSequence value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        if (value != null) text = value.toString();
-        if (text.length() > 12000) throw new IllegalArgumentException();
+        text = message(intent);
         ClipData clip = intent.getClipData();
         if (clip != null) {
             for (int i=0; i<clip.getItemCount(); i++) {
                 Uri uri = clip.getItemAt(i).getUri();
-                if (uri != null) images.add(uri);
+                if (uri != null && "content".equals(uri.getScheme())) images.add(uri);
             }
         }
         if (images.isEmpty()) {
@@ -106,7 +128,7 @@ public final class Main extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         Intent input = getIntent();
-        boolean share = Intent.ACTION_SEND.equals(input.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(input.getAction());
+        boolean share = Intent.ACTION_PROCESS_TEXT.equals(input.getAction()) || Intent.ACTION_SEND.equals(input.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(input.getAction());
         if (share) {
             try { readShare(input); }
             catch (RuntimeException e) { images.clear(); text=""; }
@@ -118,9 +140,11 @@ public final class Main extends Activity {
             return w.consumeSystemWindowInsets();
         });
         setContentView(web);
+        position=new Position(this,web);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setGeolocationEnabled(false); // Only the explicit foreground position bridge may locate.
         s.setAllowContentAccess(false);
         s.setAllowFileAccess(false);
         s.setBlockNetworkLoads(true);
@@ -147,13 +171,40 @@ public final class Main extends Activity {
                     .setType(json?"application/json":"image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE),1);
                 return true;
             }
-            @Override public void onGeolocationPermissionsShowPrompt(String origin,GeolocationPermissions.Callback callback){
-                gpsOrigin=origin;
-                gps=callback;
-                requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},3);
-            }
         });
         web.addJavascriptInterface(new Object(){
+            @JavascriptInterface public String paste(){
+                try {
+                    ClipboardManager clipboard=getSystemService(ClipboardManager.class);
+                    ClipData clip=clipboard.getPrimaryClip();
+                    if(clip==null)return "";
+                    Intent data=new Intent();data.setClipData(clip);return message(data);
+                } catch(RuntimeException ignored){return "";}
+            }
+            @JavascriptInterface public boolean supportsAMap(){return ASSISTED;}
+            @JavascriptInterface public void locate(int id,int limit,boolean assisted){
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    if(!hasWindowFocus()){cancelPrompt(id);return;}
+                    if(assisted && ASSISTED){
+                        new android.app.AlertDialog.Builder(Main.this)
+                            .setTitle("使用高德辅助定位？")
+                            .setMessage("本次将由高德定位 SDK 联网处理位置、设备及网络信息（包括 IP、基站和 Wi-Fi 信息），用于获取高德坐标。仅用于本次查看附近，不写入收藏。可改用系统定位。")
+                            .setPositiveButton("同意本次定位",(d,w)->position.request(id,limit,true))
+                            .setNegativeButton("取消",(d,w)->cancelPrompt(id))
+                            .setNeutralButton("隐私政策",(d,w)->{cancelPrompt(id);external(Uri.parse("https://lbs.amap.com/pages/privacy/"));})
+                            .setOnCancelListener(d->cancelPrompt(id)).show();
+                    }else position.request(id,limit,false);
+                });
+            }
+            @JavascriptInterface public void cancel(int id){runOnUiThread(()->position.cancel(id));}
+            @JavascriptInterface public void settings(boolean system){
+                runOnUiThread(()->{
+                    Intent intent=system?new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                        :new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()));
+                    try{startActivity(intent);}catch(ActivityNotFoundException e){toast("请在系统设置中检查定位权限");}
+                });
+            }
             @JavascriptInterface public void save(String json){
                 runOnUiThread(()->{
                     if(backup!=null)return;
@@ -165,12 +216,14 @@ public final class Main extends Activity {
         },"NearMe");
         web.loadUrl(ROOT+(share?"#share":""));
     }
-    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
-        if(code==3 && gps!=null){
-            gps.invoke(gpsOrigin,checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==0,false);
-            gps=null;
-        }
+    private void cancelPrompt(int id){
+        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('near-position',{detail:{id:"+id+",result:{error:'cancelled'}}}))",null);
     }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code==3)position.begin();
+    }
+    @Override protected void onStop(){position.stop();super.onStop();}
     private void toast(String msg){ Toast.makeText(this,msg,Toast.LENGTH_LONG).show(); }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);

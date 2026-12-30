@@ -52,7 +52,7 @@ import { icons, colors } from "./visual";
 import { MapView } from "./Map";
 import { Coordinates, PlaceFields } from "./forms";
 import { ImportPlace } from "./Import";
-import { locate, convert } from "./services";
+import { locate, convert, host, locationError } from "./services";
 import { Walk } from "./Walk";
 import { Journal } from "./Journal";
 import "./style.css";
@@ -137,6 +137,7 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
   const [center, setCenter] = useState<Point | null>(
     demo ? spots[0].point : null,
   );
+  const [locationLabel, setLocationLabel] = useState("");
   const [all, setAll] = useState(false);
   const [cat, setCat] = useState("全部"),
     [radius, setRadius] = useState(2000);
@@ -188,7 +189,22 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
     : nearby(filtered, center, radius);
   const pending = places.filter((p) => !p.point).length;
   const active = list.find((p) => p.id === selected);
+  useEffect(() => {
+    if (!host || !ready || tab) return;
+    function refresh() {
+      if (document.visibilityState === "visible")
+        repo
+          .read()
+          .then(setPlaces)
+          .catch(() => notify("刷新收藏失败，请重新打开"));
+    }
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [repo, tab, ready]);
+  const pendingPosition = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingPosition.current?.abort(), []);
   const close = () => {
+    pendingPosition.current?.abort();
     receive(undefined);
     setTab("");
     setPicked(false);
@@ -316,6 +332,7 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
     if (!(await persist([row, ...rows]))) return false;
     setSelected(row.id);
     if (useAsCenter && row.point) {
+      setLocationLabel("现场收藏");
       setCenter(row.point);
       library(false);
     } else
@@ -357,20 +374,35 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
     }
   }
   function changeCenter(point: Point) {
+    setLocationLabel("");
     setCenter(point);
     setSelected("");
     if (all) library(false);
     else setHeight(45);
     close();
   }
-  async function position() {
+  async function position(assisted = false) {
+    pendingPosition.current?.abort();
+    const controller = new AbortController();
+    pendingPosition.current = controller;
     setWarning("正在获取一次位置…");
     try {
-      const p = await locate();
-      setGps(p);
+      const { accuracy, ...p } = await locate(
+        host?.locate ? 3000 : 1000,
+        controller.signal,
+        assisted,
+      );
+      if (controller.signal.aborted) return;
+      if (!assisted) setGps(p);
       changeCenter(p);
-    } catch {
-      setWarning("无法获取精确位置，请允许定位或手动选择中心。");
+      setLocationLabel(
+        (assisted ? "高德" : "我的位置") + " · ±" + accuracy + " m",
+      );
+      notify(
+        (assisted ? "高德定位" : "已定位") + " · 误差约 " + accuracy + " 米",
+      );
+    } catch (e) {
+      if (!controller.signal.aborted) setWarning(locationError(e));
     }
   }
   async function restoreFile(file?: File) {
@@ -520,6 +552,7 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
           <MapView
             demo={demo}
             center={center}
+            locationLabel={locationLabel}
             places={list}
             selected={active?.id}
             select={(item) => choose(item)}
@@ -732,9 +765,14 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                 </h3>
                 {!all && (
                   <p>
-                    {!center
-                      ? "只在你点按后定位，也可以手动设置中心。"
-                      : "待确认或坐标系不同的地点只在「我的收藏」显示。"}
+                    {center &&
+                    places.some((p) => p.point && p.point.crs !== center.crs)
+                      ? center.crs === "GCJ02"
+                        ? "部分收藏使用 GPS 坐标。点左上角切换到系统定位。"
+                        : "部分收藏使用高德坐标。请在左上角选择同坐标系的参考点。"
+                      : !center
+                        ? "只在你点按后定位，也可以手动设置中心。"
+                        : "待确认或坐标系不同的地点只在「我的收藏」显示。"}
                   </p>
                 )}
                 {(activeTag ||
@@ -882,13 +920,30 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                 </>
               ) : (
                 <>
-                  <p>
-                    仅获取一次浏览器位置（WGS-84），不保存轨迹，默认不发送给地图服务。
-                  </p>
-                  <button className="primary full" onClick={position}>
+                  <p>系统定位仅获取一次位置（WGS-84），不保存轨迹。</p>
+                  <button
+                    className="primary full"
+                    disabled={warning.startsWith("正在")}
+                    onClick={() => position()}
+                  >
                     <LocateFixed />
                     使用当前位置
                   </button>
+                  {host?.supportsAMap?.() && (
+                    <button
+                      className="soft full"
+                      disabled={warning.startsWith("正在")}
+                      onClick={() => position(true)}
+                    >
+                      高德辅助定位 · GCJ-02
+                    </button>
+                  )}
+                  {host?.supportsAMap?.() && (
+                    <small>
+                      现场收藏用系统定位。高德定位只用于查看 GCJ-02
+                      收藏，需要联网。
+                    </small>
+                  )}
                   {gps && config.online && (
                     <button
                       className="option"
@@ -908,7 +963,23 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                       转换上次定位到高德坐标
                     </button>
                   )}
-                  {warning && <p>{warning}</p>}
+                  {warning && <p role="alert">{warning}</p>}
+                  {host?.settings && warning && !warning.startsWith("正在") && (
+                    <div className="row">
+                      <button
+                        className="link"
+                        onClick={() => host?.settings?.(false)}
+                      >
+                        位置权限设置
+                      </button>
+                      <button
+                        className="link"
+                        onClick={() => host?.settings?.(true)}
+                      >
+                        系统定位设置
+                      </button>
+                    </div>
+                  )}
                   <Coordinates onPoint={changeCenter} />
                   {places.some((p) => p.point) && <h3>以收藏为中心</h3>}
                   {places
@@ -1000,6 +1071,7 @@ function App({ mode, switchMode }: { mode: Mode; switchMode: () => void }) {
                     (await persist(demo ? seed() : []))
                   ) {
                     setRemoved(undefined);
+                    setLocationLabel("");
                     setCenter(demo ? spots[0].point : null);
                     setGps(undefined);
                     setSelected(demo ? "d0" : "");
@@ -1283,7 +1355,11 @@ const native = (
 function Root() {
   const [mode, update] = useState<Mode>(() => {
     try {
-      if (native && location.hash === "#share") return "personal";
+      if (
+        native &&
+        (location.hash === "#share" || !localStorage.getItem("near-mode"))
+      )
+        return "personal";
       return localStorage.getItem("near-mode") === "personal"
         ? "personal"
         : "demo";

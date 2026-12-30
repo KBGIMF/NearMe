@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   ImagePlus,
   LocateFixed,
@@ -23,7 +23,7 @@ import {
 import { parse, blank, parseScreenshots, type Draft } from "./parser";
 import { Screenshots } from "./Screenshots";
 import { Tags } from "./Tags";
-import { locate, search } from "./services";
+import { locate, search, locationError, host } from "./services";
 import { MapView } from "./Map";
 import { PlaceFields, Coordinates } from "./forms";
 const example = "杭州湖滨那家桂花咖啡，下次想去坐靠窗的位置";
@@ -44,24 +44,30 @@ export function ImportPlace({
 }) {
   const [tab, setTab] = useState(edit ? 2 : shared?.files.length ? 1 : 0);
   const [text, setText] = useState(shared?.text || "");
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+  const [incoming] = useState(() =>
+    shared?.text && !shared.files.length ? parse(shared.text) : null,
+  );
   const [drafts, setDrafts] = useState<Draft[]>(
-    edit
-      ? [
-          {
-            ...blank(),
-            name: edit.name,
-            address: edit.address,
-            city: edit.city,
-            category: edit.category,
-            reason: edit.note,
-            tags: edit.tags,
-            platform: "补充信息",
-          },
-        ]
-      : [],
+    incoming ??
+      (edit
+        ? [
+            {
+              ...blank(),
+              name: edit.name,
+              address: edit.address,
+              city: edit.city,
+              category: edit.category,
+              reason: edit.note,
+              tags: edit.tags,
+              platform: "补充信息",
+            },
+          ]
+        : []),
   );
   const [stage, setStage] = useState<"input" | "review" | "match">(
-    edit ? "review" : "input",
+    edit || incoming ? "review" : "input",
   );
   const [results, setResults] = useState<Candidate[]>([]);
   const [chosen, setChosen] = useState<Candidate>();
@@ -101,13 +107,12 @@ export function ImportPlace({
     setAccuracy(undefined);
     setManual(false);
     try {
-      const { accuracy, ...pt } = await locate(100);
+      controller.current = new AbortController();
+      const { accuracy, ...pt } = await locate(100, controller.current.signal);
       setAccuracy(accuracy);
       setPos(pt);
-    } catch {
-      setError(
-        "未能获取 100 米以内的位置，请检查定位权限或稍后重试。也可暂存或手动输入。",
-      );
+    } catch (e) {
+      setError("未能获取位置。" + locationError(e));
     } finally {
       setBusy("");
     }
@@ -240,6 +245,25 @@ export function ImportPlace({
           </div>
           {tab === 0 && (
             <>
+              {host && (
+                <button
+                  className="soft full"
+                  onClick={async () => {
+                    try {
+                      const value = host?.paste
+                        ? host.paste()
+                        : await navigator.clipboard.readText();
+                      if (!value.trim() || value.length > 12000) throw Error();
+                      setText(value);
+                      review(parse(value));
+                    } catch {
+                      setError("无法读取剪贴板，请长按输入框粘贴。");
+                    }
+                  }}
+                >
+                  粘贴并提取地点
+                </button>
+              )}
               <textarea
                 aria-label="分享内容"
                 rows={6}
@@ -289,7 +313,28 @@ export function ImportPlace({
       )}
       {stage === "review" && (
         <>
+          {incoming && (
+            <p className="pickNote">
+              来自
+              {drafts[0].platform === "粘贴"
+                ? "系统分享"
+                : drafts[0].platform}{" "}
+              ·{" "}
+              {drafts[0].name
+                ? "核对后可直接暂存"
+                : "只有链接，可补充店名或直接暂存"}
+            </p>
+          )}
           <h2>{edit ? "重新确认地点" : "核对 " + drafts.length + " 个地点"}</h2>
+          {incoming && drafts.length === 1 && (
+            <button
+              className="primary full"
+              disabled={saving || !!busy || (!d.name.trim() && !d.url)}
+              onClick={() => commit()}
+            >
+              先收藏，稍后确认位置
+            </button>
+          )}
           {drafts.length > 1 && (
             <div className="summaryList">
               {drafts.map((item, i) => (
@@ -634,6 +679,14 @@ export function ImportPlace({
         </>
       )}
       {error && <p role="alert">{error}</p>}
+      {error.startsWith("未能获取") && host?.settings && (
+        <button
+          className="link"
+          onClick={() => host?.settings?.(error.includes("系统定位已关闭"))}
+        >
+          检查定位设置
+        </button>
+      )}
     </div>
   );
 }

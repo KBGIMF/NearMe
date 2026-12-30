@@ -39,21 +39,44 @@ export function parseScreenshots(pages: string[], prior = "") {
   });
 }
 export function parse(text: string, screenshot = false): Draft[] {
-  const url = text.match(/https?:\/\/[^\s，。；！、<>”]+/i)?.[0] || "";
+  const url = (
+    text.match(/https?:\/\/[^\s，。；！、<>”【】]+/i)?.[0] || ""
+  ).replace(/[）。，！]+$/, "");
   const platform = /小红书|xhslink|xiaohongshu/i.test(text)
     ? "小红书"
-    : /抖音|douyin/i.test(text)
-      ? "抖音"
-      : /微信|weixin/i.test(text)
-        ? "微信"
-        : /amap\.com/.test(text)
-          ? "高德地图"
-          : screenshot
-            ? "截图"
-            : "粘贴";
+    : /美团|meituan|mt\.cn|dp\.meituan\.com/i.test(text)
+      ? "美团"
+      : /大众点评|dianping|dpurl/i.test(text)
+        ? "大众点评"
+        : /抖音|douyin/i.test(text)
+          ? "抖音"
+          : /微信|weixin/i.test(text)
+            ? "微信"
+            : /amap\.com/.test(text)
+              ? "高德地图"
+              : screenshot
+                ? "截图"
+                : "粘贴";
   const base = () => ({ ...blank(platform), url });
   const cleaned = text
-    .replace(/https?:\/\/[^\s，。；！、<>”]+/gi, "")
+    .replace(
+      /(?:^|\n)\s*(?:【(?:美团|小红书|大众点评)】|我在(?:美团|大众点评)发现了?(?:一家)?|分享店铺[:：]?)/g,
+      "\n",
+    )
+    .replace(/[ \t][-—][^\n]{0,90}\|\s*小红书[^\n]*/g, "")
+    .replace(
+      /^[^\n]{0,120}发布了(?:一篇|一条)笔记[，,]?\s*快来看吧[！!]?/gm,
+      "",
+    )
+    .replace(
+      /(?:^|\n)\s*(?:来自)?(?:小红书|美团|大众点评)(?:分享)?\s*(?=\n|$)/g,
+      "\n",
+    )
+    .replace(
+      /(?:打开小红书|复制链接|复制后打开|点击查看详情|长按复制|快来看看|分享给你|点击打开美团).*/g,
+      "",
+    )
+    .replace(/https?:\/\/[^\s，。；！、<>”【】]+/gi, "")
     .replace(/(复制[此本这]|打开[【「]?(小红书|抖音)|点击链接|分享自).*/g, "")
     .replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g, (m, c) =>
       m.includes("\n") ? m : c,
@@ -69,6 +92,7 @@ export function parse(text: string, screenshot = false): Draft[] {
     if (!line) continue;
     const last = out.at(-1);
     if (last && /^(地址|位置|📍)|(?:路|街|巷)\d+号/u.test(line)) {
+      if (!last.city) last.city = line.match(cityPattern)?.[0] || "";
       last.address = line.replace(/^(地址|位置|📍)[:：]?/u, "").slice(0, 240);
       continue;
     }
@@ -82,7 +106,7 @@ export function parse(text: string, screenshot = false): Draft[] {
       .replace(cityPattern, "")
       .replace(/^市/, "")
       .replace(
-        /^.*?那家|^(?:微信|小红书|抖音|店名|名称|湖滨|推荐|打卡|探店)[:：\s]*/,
+        /^.*?那家|^(?:微信|小红书|抖音|美团|大众点评|店名|名称|湖滨|推荐|打卡|探店)[:：\s]*/,
         "",
       )
       .trim();
